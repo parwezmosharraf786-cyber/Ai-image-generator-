@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>AI Multi-Image Mixer (OpenAI)</title>
+<style>
+:root{--bg:#0b1220;--card:#0f1724;--muted:#9aa4b2;--text:#e6eef6;--accent:#7c3aed}
+body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;background:linear-gradient(135deg,#071026 0%, #0b1220 100%);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.container{max-width:980px;width:100%;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03);padding:22px;border-radius:12px}
+h1{margin:0 0 8px;font-size:20px}
+p{margin:0 0 14px;color:var(--muted)}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.col{flex:1;min-width:220px}
+label{display:block;margin-bottom:6px;color:var(--muted);font-size:13px}
+input[type="file"]{display:block}
+input[type="text"], textarea, select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:#071026;color:var(--text)}
+button{background:var(--accent);color:white;padding:10px 14px;border-radius:8px;border:none;cursor:pointer;font-weight:600}
+.preview{max-width:100%;margin-top:12px;border-radius:8px;display:block}
+.footer{margin-top:12px;color:var(--muted);font-size:13px}
+.status{margin-top:8px;color:var(--muted)}
+.small{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>AI Multi-Image Mixer (OpenAI)</h1>
+  <p>Upload 1 base image (required) and up to 2 extras (optional). Enter a prompt describing how to combine them. The server will call OpenAI Images Edits and return the generated image.</p>
+
+  <div class="row">
+    <div class="col">
+      <label for="image">Base Image (required)</label>
+      <input id="image" type="file" accept="image/png, image/jpeg"/>
+    </div>
+    <div class="col">
+      <label for="extra">Extra Image(s) (optional, up to 2)</label>
+      <input id="extra" type="file" accept="image/png, image/jpeg" multiple/>
+    </div>
+    <div class="col">
+      <label for="size">Output Size</label>
+      <select id="size">
+        <option value="1024x1024">1024x1024</option>
+        <option value="512x512">512x512</option>
+      </select>
+    </div>
+  </div>
+
+  <div style="margin-top:12px">
+    <label for="prompt">Prompt</label>
+    <textarea id="prompt" rows="3" placeholder="e.g., A photorealistic portrait of the person, cinematic lighting, blend background from extra image"></textarea>
+  </div>
+
+  <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
+    <button id="generate">Generate</button>
+    <button id="reset" style="background:#334155">Reset</button>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div style="margin-top:14px">
+    <label class="small">Generated Image</label>
+    <img id="out" class="preview" src="" alt="Generated image will appear here"/>
+    <div style="margin-top:8px">
+      <a id="downloadLink" href="#" download="ai_image.png" style="display:none"><button>Download Image</button></a>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>Deployment note: Make sure you set <code>OPENAI_API_KEY</code> in your hosting environment (Vercel Environment Variables).</div>
+  </div>
+</div>
+
+<script>
+const generateBtn = document.getElementById('generate');
+const resetBtn = document.getElementById('reset');
+const statusEl = document.getElementById('status');
+const outImg = document.getElementById('out');
+const downloadLink = document.getElementById('downloadLink');
+
+function showStatus(msg, isError=false){
+  statusEl.textContent = msg;
+  statusEl.style.color = isError ? '#f87171' : '';
+}
+
+generateBtn.addEventListener('click', async () => {
+  const baseFile = document.getElementById('image').files[0];
+  const extras = document.getElementById('extra').files;
+  const prompt = document.getElementById('prompt').value.trim();
+  const size = document.getElementById('size').value || '1024x1024';
+
+  if (!baseFile) { alert('Please upload a base image.'); return; }
+  if (!prompt) { alert('Please enter a prompt.'); return; }
+
+  showStatus('Uploading & generating...');
+  generateBtn.disabled = true;
+
+  const form = new FormData();
+  form.append('image', baseFile, baseFile.name);
+  for (let i=0;i<Math.min(extras.length,2);i++){
+    form.append('extra[]', extras[i], extras[i].name);
+  }
+  form.append('prompt', prompt);
+  form.append('size', size);
+
+  try {
+    const resp = await fetch('/api/generate', { method: 'POST', body: form });
+    if (!resp.ok) {
+      const txt = await resp.text();
+      showStatus('Server error: ' + txt, true);
+      generateBtn.disabled = false;
+      return;
+    }
+    const json = await resp.json();
+    if (json.base64) {
+      outImg.src = 'data:image/png;base64,' + json.base64;
+      downloadLink.href = outImg.src;
+      downloadLink.style.display = 'inline-block';
+      showStatus('Done');
+    } else {
+      showStatus('No image returned from server', true);
+      console.log(json);
+    }
+  } catch (err) {
+    console.error(err);
+    showStatus('Error: ' + err.message, true);
+  } finally {
+    generateBtn.disabled = false;
+  }
+});
+
+resetBtn.addEventListener('click', () => {
+  document.getElementById('image').value = '';
+  document.getElementById('extra').value = '';
+  document.getElementById('prompt').value = '';
+  outImg.src = '';
+  downloadLink.style.display = 'none';
+  showStatus('');
+});
+</script>
+</body>
+</html>
